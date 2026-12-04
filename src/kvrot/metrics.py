@@ -13,12 +13,23 @@ from torch import Tensor
 
 
 def stepwise_kl(ref_logits: Tensor, other_logits: Tensor) -> Tensor:
-    """KL(p_ref ‖ p_other) per step. Logits ``[steps, vocab]`` → ``[steps]`` (nats)."""
+    """KL(p_ref ‖ p_other) per step. Logits ``[steps, vocab]`` → ``[steps]`` (nats).
+
+    Safely handles ``-inf`` masked logits (e.g. top-k / top-p / vocab masks) using
+    the standard measure-theoretic convention ``0 * log(0 / q) = 0`` without
+    producing NaNs from ``0 * (-inf)`` or ``(-inf) - (-inf)``.
+    """
     if ref_logits.shape != other_logits.shape:
         raise ValueError(f"shape mismatch: {ref_logits.shape} vs {other_logits.shape}")
     ref_logp = torch.log_softmax(ref_logits.float(), dim=-1)
     oth_logp = torch.log_softmax(other_logits.float(), dim=-1)
-    return (ref_logp.exp() * (ref_logp - oth_logp)).sum(dim=-1)
+    ref_p = ref_logp.exp()
+    pos = ref_p > 0
+    zeros = torch.zeros_like(ref_logp)
+    safe_ref_logp = torch.where(pos, ref_logp, zeros)
+    safe_oth_logp = torch.where(pos, oth_logp, zeros)
+    terms = torch.where(pos, ref_p * (safe_ref_logp - safe_oth_logp), zeros)
+    return terms.sum(dim=-1)
 
 
 def top1_agreement(ref_logits: Tensor, other_logits: Tensor) -> Tensor:

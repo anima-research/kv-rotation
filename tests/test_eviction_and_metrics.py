@@ -56,3 +56,39 @@ def test_drift_report_fields():
     assert rep.mean_kl > 0
     assert 0.0 <= rep.top1_agreement <= 1.0
     assert len(rep.per_step_kl) == 16
+
+
+def test_stepwise_kl_handles_neg_inf_logits_without_nan():
+    """Masked (-inf) logits in ref and/or other must not produce NaN."""
+    # Case 1: identical logits with -inf masked entries -> KL == 0
+    ref = torch.tensor([
+        [2.0, 1.0, float("-inf"), float("-inf")],
+        [float("-inf"), 0.5, -0.5, float("-inf")],
+    ])
+    kl_same = stepwise_kl(ref, ref.clone())
+    assert torch.isfinite(kl_same).all()
+    assert torch.allclose(kl_same, torch.zeros(2), atol=1e-6)
+
+    # Case 2: ref has -inf where other is finite -> 0 * log(0 / q) == 0, finite KL
+    other = torch.tensor([
+        [1.5, 1.2, 0.3, -1.0],
+        [-2.0, 0.5, -0.5, 0.0],
+    ])
+    kl_masked_ref = stepwise_kl(ref, other)
+    assert torch.isfinite(kl_masked_ref).all()
+    assert (kl_masked_ref >= 0.0).all()
+    # Cross-check against explicit support-only calculation on row 0
+    ref_p0 = torch.softmax(ref[0], dim=-1)
+    oth_logp0 = torch.log_softmax(other[0], dim=-1)
+    ref_logp0 = torch.log_softmax(ref[0], dim=-1)
+    expected0 = (ref_p0[:2] * (ref_logp0[:2] - oth_logp0[:2])).sum()
+    assert torch.allclose(kl_masked_ref[0], expected0, atol=1e-6)
+
+    # Case 3: ref has positive mass where other has -inf -> +inf (not NaN)
+    kl_disjoint = stepwise_kl(other, ref)
+    assert not torch.isnan(kl_disjoint).any()
+    assert torch.isposinf(kl_disjoint).all()
+
+    # DriftReport works cleanly with -inf masked logits
+    rep = DriftReport.from_logits(ref, other, label="masked")
+    assert rep.mean_kl >= 0.0 and not torch.isnan(torch.tensor(rep.mean_kl))
