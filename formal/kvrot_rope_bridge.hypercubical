@@ -1,0 +1,172 @@
+-- formal/kvrot_rope_bridge.hypercubical
+-- Constructive 0-postulate De Morgan cubical + universal Q-polynomial bridge
+-- formally verifying kv-rotation's Tier-0 RoPE re-rotation algebra (src/kvrot/rope.py):
+--   1. Exact SO(2) rotation orthogonality & norm invariance (`so2-norm-invariance-id`).
+--   2. Exact group homomorphism composition R(a) · R(b) == R(a + b) via trigonometric
+--      angle-addition polynomial identities (`so2-homomorphism-x-id`, `so2-homomorphism-y-id`)
+--      and exact inverse R(-theta) · R(theta) == (c^2 + s^2) I (`so2-inverse-id`).
+--   3. Exact attention inner-product shift invariance <R(d)q, R(d)k> == (c^2+s^2)<q,k>
+--      (`so2-inner-product-invariance-id`).
+--   4. Partial-RoPE pass-through fiber preservation over `lib/fiber.hypercubical`
+--      (`partial-rope-preserves-pass`, `partial-rope-fiber-endo`,
+--      `partial-rope-compose-preserves-pass`).
+--
+-- Grounded in Hyperactive Labs' 0-postulate library:
+--   * chem/algebra.hypercubical (`al-id` universal Q-polynomial decision procedure)
+--   * lib/fiber.hypercubical (`fiber`)
+
+import "/Users/hyperfounderm5touch/hyperactivity/chem/algebra.hypercubical"
+import "/Users/hyperfounderm5touch/hyperactivity/lib/fiber.hypercubical"
+
+
+-- 1. Exact SO(2) rotation orthogonality & norm invariance (Brahmagupta-Fibonacci):
+--    (c*x - s*y)^2 + (s*x + c*y)^2 == (c^2 + s^2) * (x^2 + y^2).
+--    When c^2 + s^2 = 1 (unit circle), ||R(theta) (x, y)||^2 == ||(x, y)||^2 identically.
+--    Variables (0..3): c, s, x, y.
+so2-norm-invariance : (A : Type) → (A → A → A) → (A → A → A) → (BQ → A) → List A → A × A
+so2-norm-invariance A ad mu q vs =
+  (λ g sub sq →
+    let c = g 0
+        s = g 1
+        x = g 2
+        y = g 3
+        rx = sub (mu c x) (mu s y)
+        ry = ad  (mu s x) (mu c y)
+        lhs = ad (sq rx) (sq ry)
+        rhs = mu (ad (sq c) (sq s)) (ad (sq x) (sq y))
+    in (lhs , rhs))
+  (λ i → al-nth A (q (fn-q 0 1)) i vs) (al-gsub A ad mu q) (al-gsq A mu)
+
+so2-norm-invariance-id : al-id 4 so2-norm-invariance ≡ true
+so2-norm-invariance-id = λ i → true
+
+
+-- 2a. Exact group homomorphism R(a) · R(b) = R(a + b), x-coordinate:
+--     Let c1 = cos(a), s1 = sin(a), c2 = cos(b), s2 = sin(b).
+--     c1*(c2*x - s2*y) - s1*(s2*x + c2*y) == (c1*c2 - s1*s2)*x - (s1*c2 + c1*s2)*y.
+--     Variables (0..5): c1, s1, c2, s2, x, y.
+so2-homomorphism-x : (A : Type) → (A → A → A) → (A → A → A) → (BQ → A) → List A → A × A
+so2-homomorphism-x A ad mu q vs =
+  (λ g sub sq →
+    let c1 = g 0
+        s1 = g 1
+        c2 = g 2
+        s2 = g 3
+        x  = g 4
+        y  = g 5
+        rx2 = sub (mu c2 x) (mu s2 y)
+        ry2 = ad  (mu s2 x) (mu c2 y)
+        lhs = sub (mu c1 rx2) (mu s1 ry2)
+        c12 = sub (mu c1 c2) (mu s1 s2)
+        s12 = ad  (mu s1 c2) (mu c1 s2)
+        rhs = sub (mu c12 x) (mu s12 y)
+    in (lhs , rhs))
+  (λ i → al-nth A (q (fn-q 0 1)) i vs) (al-gsub A ad mu q) (al-gsq A mu)
+
+so2-homomorphism-x-id : al-id 6 so2-homomorphism-x ≡ true
+so2-homomorphism-x-id = λ i → true
+
+
+-- 2b. Exact group homomorphism R(a) · R(b) = R(a + b), y-coordinate:
+--     s1*(c2*x - s2*y) + c1*(s2*x + c2*y) == (s1*c2 + c1*s2)*x + (c1*c2 - s1*s2)*y.
+--     Variables (0..5): c1, s1, c2, s2, x, y.
+so2-homomorphism-y : (A : Type) → (A → A → A) → (A → A → A) → (BQ → A) → List A → A × A
+so2-homomorphism-y A ad mu q vs =
+  (λ g sub sq →
+    let c1 = g 0
+        s1 = g 1
+        c2 = g 2
+        s2 = g 3
+        x  = g 4
+        y  = g 5
+        rx2 = sub (mu c2 x) (mu s2 y)
+        ry2 = ad  (mu s2 x) (mu c2 y)
+        lhs = ad (mu s1 rx2) (mu c1 ry2)
+        c12 = sub (mu c1 c2) (mu s1 s2)
+        s12 = ad  (mu s1 c2) (mu c1 s2)
+        rhs = ad (mu s12 x) (mu c12 y)
+    in (lhs , rhs))
+  (λ i → al-nth A (q (fn-q 0 1)) i vs) (al-gsub A ad mu q) (al-gsq A mu)
+
+so2-homomorphism-y-id : al-id 6 so2-homomorphism-y ≡ true
+so2-homomorphism-y-id = λ i → true
+
+
+-- 2c. Exact inverse R(-theta) · R(theta) == (c^2 + s^2) * I (both coordinates combined
+--     with independent weights wx, wy):
+--       wx * (c*(c*x - s*y) + s*(s*x + c*y)) + wy * (-s*(c*x - s*y) + c*(s*x + c*y))
+--       == (c^2 + s^2) * (wx*x + wy*y).
+--     Variables (0..5): c, s, x, y, wx, wy.
+so2-inverse : (A : Type) → (A → A → A) → (A → A → A) → (BQ → A) → List A → A × A
+so2-inverse A ad mu q vs =
+  (λ g sub sq →
+    let c  = g 0
+        s  = g 1
+        x  = g 2
+        y  = g 3
+        wx = g 4
+        wy = g 5
+        rx = sub (mu c x) (mu s y)
+        ry = ad  (mu s x) (mu c y)
+        ix = ad  (mu c rx) (mu s ry)
+        iy = sub (mu c ry) (mu s rx)
+        lhs = ad (mu wx ix) (mu wy iy)
+        rhs = mu (ad (sq c) (sq s)) (ad (mu wx x) (mu wy y))
+    in (lhs , rhs))
+  (λ i → al-nth A (q (fn-q 0 1)) i vs) (al-gsub A ad mu q) (al-gsq A mu)
+
+so2-inverse-id : al-id 6 so2-inverse ≡ true
+so2-inverse-id = λ i → true
+
+
+-- 3. Exact attention inner-product shift invariance under common shift Delta:
+--    <R(Delta) q, R(Delta) k> = (c*qx - s*qy)*(c*kx - s*ky) + (s*qx + c*qy)*(s*kx + c*ky)
+--                            == (c^2 + s^2) * (qx*kx + qy*ky).
+--    Variables (0..5): c, s, qx, qy, kx, ky.
+so2-inner-product-invariance : (A : Type) → (A → A → A) → (A → A → A) → (BQ → A) → List A → A × A
+so2-inner-product-invariance A ad mu q vs =
+  (λ g sub sq →
+    let c  = g 0
+        s  = g 1
+        qx = g 2
+        qy = g 3
+        kx = g 4
+        ky = g 5
+        rqx = sub (mu c qx) (mu s qy)
+        rqy = ad  (mu s qx) (mu c qy)
+        rkx = sub (mu c kx) (mu s ky)
+        rky = ad  (mu s kx) (mu c ky)
+        lhs = ad (mu rqx rkx) (mu rqy rky)
+        rhs = mu (ad (sq c) (sq s)) (ad (mu qx kx) (mu qy ky))
+    in (lhs , rhs))
+  (λ i → al-nth A (q (fn-q 0 1)) i vs) (al-gsub A ad mu q) (al-gsq A mu)
+
+so2-inner-product-invariance-id : al-id 6 so2-inner-product-invariance ≡ true
+so2-inner-product-invariance-id = λ i → true
+
+
+-- 4. Partial-RoPE pass-through channel fiber preservation (De Morgan Cubical):
+--    A key vector splits into rotary channels `Rot` ([:rotary_dim]) and pass-through
+--    channels `Pass` ([rotary_dim:]). Partial RoPE acts on `Rot` only and leaves `Pass`
+--    invariant, inducing an endomorphism of every observation fiber `fiber snd p`.
+
+partial-rope-act : {Rot Pass : Type} → (Rot → Rot) → (Rot × Pass) → (Rot × Pass)
+partial-rope-act R k = (R (fst k) , snd k)
+
+--    (a) Single partial-RoPE rotation preserves pass-through channels definitionally.
+partial-rope-preserves-pass : {Rot Pass : Type} → (R : Rot → Rot) → (k : Rot × Pass) →
+  snd (partial-rope-act R k) ≡ snd k
+partial-rope-preserves-pass R k = λ i → snd k
+
+--    (b) Partial-RoPE re-rotation is a strict endomorphism of the pass-through fiber.
+partial-rope-fiber-endo : {Rot Pass : Type} → (R : Rot → Rot) → (p : Pass) →
+  fiber (λ (k : Rot × Pass) → snd k) p → fiber (λ (k : Rot × Pass) → snd k) p
+partial-rope-fiber-endo R p fib = (partial-rope-act R (fst fib) , snd fib)
+
+--    (c) Sequential composition of partial-RoPE re-rotations preserves pass-through channels.
+partial-rope-compose-preserves-pass : {Rot Pass : Type} →
+  (R1 R2 : Rot → Rot) → (k : Rot × Pass) →
+  snd (partial-rope-act R2 (partial-rope-act R1 k)) ≡ snd k
+partial-rope-compose-preserves-pass R1 R2 k =
+  concat (partial-rope-preserves-pass R2 (partial-rope-act R1 k))
+         (partial-rope-preserves-pass R1 k)
